@@ -1,1 +1,1 @@
-worker: python pythonanywhere_bot.py
+worker: python bot.py
