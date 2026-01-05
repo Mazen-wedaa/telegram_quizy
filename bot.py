@@ -14,50 +14,61 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Telegram Bot Token
-TOKEN = "7705883869:AAF5KsIeyMnUWfQC3qGbeJNJwmasR_8Xi3c" # Make sure this is correct
-
-# Quiz Configuration
-SUBJECTS = ["Internet Technology", "Software Engineering", "Data Structures", "Computer Networks", "Database Systems"]
-LECTURES_PER_SUBJECT = 14  # Default, can be modified
-QUESTIONS_PER_LECTURE = 10
-# TIMER_SECONDS = 30 # Removed timer
-
-# File paths
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-QUIZ_DATA_DIR = os.path.join(BASE_DIR, "quiz_data")
-QUESTIONS_DIR = os.path.join(QUIZ_DATA_DIR, "questions")
-LEADERBOARD_FILE = os.path.join(QUIZ_DATA_DIR, "leaderboard.json")
+import config
 
 # Ensure directories exist
-os.makedirs(QUESTIONS_DIR, exist_ok=True)
-for subject in SUBJECTS:
-    subject_dir = os.path.join(QUESTIONS_DIR, subject.lower().replace(" ", "_"))
+os.makedirs(config.QUESTIONS_DIR, exist_ok=True)
+os.makedirs(config.SESSIONS_DIR, exist_ok=True)
+for subject in config.SUBJECTS:
+    subject_dir = os.path.join(config.QUESTIONS_DIR, subject.lower().replace(" ", "_"))
     os.makedirs(subject_dir, exist_ok=True)
 
-# Egyptian Arabic humor responses
-PERFECT_SCORE_RESPONSES = [
-    "ما شاء الله عليك! 🚀 انت دلوقتي في المركز {position} على لوحة المتصدرين!",
-    "برافو عليك! 💯 شغل عالي المستوى! انت دلوقتي في المركز {position}!",
-    "عبقرية مصرية خالصة! 🧠 مركزك دلوقتي {position} على اللوحة!"
-]
+# User session management
+def save_session(user_id, data):
+    """Save user session to a file."""
+    try:
+        # Convert datetime to string
+        if 'start_time' in data and isinstance(data['start_time'], datetime.datetime):
+            data['start_time'] = data['start_time'].isoformat()
 
-LOW_SCORE_RESPONSES = [
-    "معلش يا صاحبي، المرة الجاية هتكسرها! 💪 استمر في المذاكرة!",
-    "ولا يهمك! الدنيا مش آخرها! 😄 شد حيلك شوية وهتبقى تمام!",
-    "طب ما تحاول تاني؟ 🙈 المذاكرة هي الحل!"
-]
+        session_file = os.path.join(config.SESSIONS_DIR, f"{user_id}.json")
+        with open(session_file, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except IOError as e:
+        logger.error(f"Error saving session for user {user_id}: {e}")
 
-# User session storage
-user_data = {}
+def load_session(user_id):
+    """Load user session from a file."""
+    session_file = os.path.join(config.SESSIONS_DIR, f"{user_id}.json")
+    if os.path.exists(session_file):
+        try:
+            with open(session_file, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                # Convert string back to datetime
+                if 'start_time' in data and isinstance(data['start_time'], str):
+                    data['start_time'] = datetime.datetime.fromisoformat(data['start_time'])
+                return data
+        except (IOError, json.JSONDecodeError) as e:
+            logger.error(f"Error loading session for user {user_id}: {e}")
+            return None
+    return None
+
+def delete_session(user_id):
+    """Delete user session file."""
+    try:
+        session_file = os.path.join(config.SESSIONS_DIR, f"{user_id}.json")
+        if os.path.exists(session_file):
+            os.remove(session_file)
+    except IOError as e:
+        logger.error(f"Error deleting session for user {user_id}: {e}")
 
 def get_or_create_leaderboard():
     """Get existing leaderboard or create a new one"""
     current_month = datetime.datetime.now().strftime("%Y-%B")
 
-    if os.path.exists(LEADERBOARD_FILE):
+    if os.path.exists(config.LEADERBOARD_FILE):
         try:
-            with open(LEADERBOARD_FILE, 'r', encoding='utf-8') as f:
+            with open(config.LEADERBOARD_FILE, 'r', encoding='utf-8') as f:
                 leaderboard = json.load(f)
                 # Reset if month changed
                 if leaderboard.get("version") != current_month:
@@ -67,13 +78,13 @@ def get_or_create_leaderboard():
                         "users": {}
                     }
         except json.JSONDecodeError:
-             logger.error(f"Error decoding leaderboard JSON from {LEADERBOARD_FILE}. Creating new one.")
+             logger.error(f"Error decoding leaderboard JSON from {config.LEADERBOARD_FILE}. Creating new one.")
              leaderboard = {
                  "version": current_month,
                  "users": {}
              }
     else:
-        logger.info(f"Leaderboard file {LEADERBOARD_FILE} not found. Creating new one.")
+        logger.info(f"Leaderboard file {config.LEADERBOARD_FILE} not found. Creating new one.")
         leaderboard = {
             "version": current_month,
             "users": {}
@@ -84,15 +95,15 @@ def get_or_create_leaderboard():
 def save_leaderboard(leaderboard):
     """Save leaderboard to file"""
     try:
-        with open(LEADERBOARD_FILE, 'w', encoding='utf-8') as f:
+        with open(config.LEADERBOARD_FILE, 'w', encoding='utf-8') as f:
             json.dump(leaderboard, f, ensure_ascii=False, indent=2)
     except IOError as e:
-        logger.error(f"Error saving leaderboard to {LEADERBOARD_FILE}: {e}")
+        logger.error(f"Error saving leaderboard to {config.LEADERBOARD_FILE}: {e}")
 
 
 def get_or_create_question_file(subject, lecture_num):
     """Get existing question file or create a sample one"""
-    subject_dir = os.path.join(QUESTIONS_DIR, subject.lower().replace(" ", "_"))
+    subject_dir = os.path.join(config.QUESTIONS_DIR, subject.lower().replace(" ", "_"))
     file_path = os.path.join(subject_dir, f"lecture{lecture_num}.json")
 
     if not os.path.exists(file_path):
@@ -104,7 +115,7 @@ def get_or_create_question_file(subject, lecture_num):
         }
 
         # Generate 10 sample questions
-        for i in range(1, QUESTIONS_PER_LECTURE + 1):
+        for i in range(1, config.QUESTIONS_PER_LECTURE + 1):
             question = {
                 "text": f"Sample question {i} for {subject} Lecture {lecture_num}?",
                 "options": [
@@ -200,7 +211,7 @@ def button_callback(update: Update, context: CallbackContext) -> None:
 def show_subjects(update: Update, context: CallbackContext) -> None:
     """Show available subjects."""
     keyboard = []
-    for i, subject in enumerate(SUBJECTS):
+    for i, subject in enumerate(config.SUBJECTS):
         keyboard.append([InlineKeyboardButton(subject, callback_data=f'subject_{i}')])
 
     keyboard.append([InlineKeyboardButton("Back to Main Menu", callback_data='main_menu')])
@@ -218,18 +229,18 @@ def show_subjects(update: Update, context: CallbackContext) -> None:
 
 def show_lectures(update: Update, context: CallbackContext, subject_index: int) -> None:
     """Show available lectures for a subject."""
-    if not (0 <= subject_index < len(SUBJECTS)):
+    if not (0 <= subject_index < len(config.SUBJECTS)):
         logger.warning(f"Invalid subject index {subject_index} in show_lectures.")
         query = update.callback_query
         query.edit_message_text("حدث خطأ في اختيار الموضوع. يرجى المحاولة مرة أخرى.")
         return
 
-    subject = SUBJECTS[subject_index]
+    subject = config.SUBJECTS[subject_index]
     keyboard = []
 
     # Create rows with 3 lectures each
     row = []
-    for i in range(1, LECTURES_PER_SUBJECT + 1):
+    for i in range(1, config.LECTURES_PER_SUBJECT + 1):
         row.append(InlineKeyboardButton(f"Lecture {i}", callback_data=f'lecture_{subject_index}_{i}'))
         if len(row) == 3:
             keyboard.append(row)
@@ -256,13 +267,13 @@ def start_quiz(update: Update, context: CallbackContext, subject_index: int, lec
     """Start a quiz for the selected subject and lecture."""
     user_id = str(update.effective_user.id)
 
-    if not (0 <= subject_index < len(SUBJECTS)):
+    if not (0 <= subject_index < len(config.SUBJECTS)):
         logger.warning(f"Invalid subject index {subject_index} in start_quiz.")
         query = update.callback_query
         query.edit_message_text("حدث خطأ في اختيار الموضوع. يرجى المحاولة مرة أخرى.")
         return
 
-    subject = SUBJECTS[subject_index]
+    subject = config.SUBJECTS[subject_index]
     logger.info(f"User {user_id} starting quiz for {subject} - Lecture {lecture_num}")
 
     # Load questions
@@ -270,20 +281,21 @@ def start_quiz(update: Update, context: CallbackContext, subject_index: int, lec
     questions = quiz_content.get("questions", [])
 
     if not questions:
-         logger.warning(f"No questions found for {subject} - Lecture {lecture_num}. File path: {os.path.join(QUESTIONS_DIR, subject.lower().replace(' ', '_'), f'lecture{lecture_num}.json')}")
+         logger.warning(f"No questions found for {subject} - Lecture {lecture_num}. File path: {os.path.join(config.QUESTIONS_DIR, subject.lower().replace(' ', '_'), f'lecture{lecture_num}.json')}")
          query = update.callback_query
          query.edit_message_text(f"عذراً، لا توجد أسئلة متاحة لهذه المحاضرة ({subject} - المحاضرة {lecture_num}). يرجى اختيار محاضرة أخرى.")
          return
 
     # Initialize user session
-    user_data[user_id] = {
+    session_data = {
         'subject': subject,
         'lecture': lecture_num,
         'questions': questions,
         'current_question': 0,
         'score': 0,
-        'start_time': datetime.datetime.now() # Keep start time for potential future use (e.g., duration tracking)
+        'start_time': datetime.datetime.now()
     }
+    save_session(user_id, session_data)
 
     query = update.callback_query
     try:
@@ -305,16 +317,15 @@ def show_next_question(update: Update, context: CallbackContext) -> None:
     query = update.callback_query
     user_id = str(update.effective_user.id)
 
-    if user_id not in user_data:
+    session = load_session(user_id)
+    if not session:
         logger.warning(f"User {user_id} attempted to continue quiz, but no session data found.")
         if query:
-             try:
-                 query.edit_message_text("حدث خطأ في الجلسة. يرجى بدء اختبار جديد.")
-             except Exception as e:
-                 logger.error(f"Error editing message in show_next_question (no session): {e}")
+            try:
+                query.edit_message_text("حدث خطأ في الجلسة. يرجى بدء اختبار جديد.")
+            except Exception as e:
+                logger.error(f"Error editing message in show_next_question (no session): {e}")
         return
-
-    session = user_data[user_id]
 
     # Check if quiz is complete
     if session['current_question'] >= len(session['questions']):
@@ -378,12 +389,11 @@ def handle_answer(update: Update, context: CallbackContext, selected_option: int
     query = update.callback_query
     user_id = str(update.effective_user.id)
 
-    if user_id not in user_data:
+    session = load_session(user_id)
+    if not session:
         logger.warning(f"User {user_id} answered, but no session data found.")
         query.edit_message_text("حدث خطأ في الجلسة. يرجى بدء اختبار جديد.")
         return
-
-    session = user_data[user_id]
     question_idx = session['current_question']
 
     # Prevent answering same question multiple times or after quiz ends
@@ -435,6 +445,7 @@ def handle_answer(update: Update, context: CallbackContext, selected_option: int
 
     # Advance to next question state
     session['current_question'] += 1
+    save_session(user_id, session)
 
     # Show feedback
     try:
@@ -454,13 +465,12 @@ def show_quiz_results(update: Update, context: CallbackContext) -> None:
     user_id = str(update.effective_user.id)
     user = update.effective_user
 
-    if user_id not in user_data:
+    session = load_session(user_id)
+    if not session:
         logger.warning(f"Attempted to show results for user {user_id}, but no session data found.")
         if query:
-             query.edit_message_text("حدث خطأ في الجلسة. يرجى بدء اختبار جديد.")
+            query.edit_message_text("حدث خطأ في الجلسة. يرجى بدء اختبار جديد.")
         return
-
-    session = user_data[user_id]
     score = session['score']
     total = len(session['questions'])
     subject = session['subject']
@@ -491,9 +501,9 @@ def show_quiz_results(update: Update, context: CallbackContext) -> None:
 
     # Prepare results message
     if score == total:
-        result_message = PERFECT_SCORE_RESPONSES[hash(user_id) % len(PERFECT_SCORE_RESPONSES)].format(position=position)
+        result_message = config.PERFECT_SCORE_RESPONSES[hash(user_id) % len(config.PERFECT_SCORE_RESPONSES)].format(position=position)
     elif score < 3 and total > 0: # Avoid division by zero if total is 0
-        result_message = LOW_SCORE_RESPONSES[hash(user_id) % len(LOW_SCORE_RESPONSES)]
+        result_message = config.LOW_SCORE_RESPONSES[hash(user_id) % len(config.LOW_SCORE_RESPONSES)]
     elif total > 0:
          percentage = round((score / total) * 100)
          result_message = f"أحسنت! حصلت على {score} من {total} ({percentage}%). 🎯"
@@ -519,7 +529,7 @@ def show_quiz_results(update: Update, context: CallbackContext) -> None:
             logger.error(f"Error editing message in show_quiz_results: {e}")
 
     # Clean up session
-    del user_data[user_id]
+    delete_session(user_id)
     logger.info(f"Cleaned up session data for user {user_id}.")
 
 
@@ -595,8 +605,12 @@ def error_handler(update: object, context: CallbackContext) -> None:
 def main() -> None:
     """Start the bot."""
     logger.info("Starting bot...")
+    if not config.TELEGRAM_TOKEN:
+        logger.error("FATAL: TELEGRAM_TOKEN environment variable not set.")
+        return
+
     # Create the Updater and pass it your bot's token
-    updater = Updater(TOKEN)
+    updater = Updater(config.TELEGRAM_TOKEN)
 
     # Get the dispatcher to register handlers
     dispatcher = updater.dispatcher
